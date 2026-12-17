@@ -3427,6 +3427,7 @@ function doGet(e) {
 
         async function syncToGoogleSheets(action, dataPayload) {
             if (!gasWebhookUrl) return;
+            setSyncState('syncing');
             try {
                 await fetch(gasWebhookUrl, {
                     method: 'POST',
@@ -3434,8 +3435,10 @@ function doGet(e) {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ action: action, ...dataPayload })
                 });
+                setSyncState('connected');
             } catch (err) {
                 console.error('Google Sheets 同步失敗:', err);
+                setSyncState('error');
             }
         }
 
@@ -4673,15 +4676,31 @@ function doGet(e) {
             }
         }
 
-        function updateSyncStatusUI() {
+        function setSyncState(state) {
             const dot = document.getElementById('sync-dot');
             const text = document.getElementById('sync-text');
-            if (gasWebhookUrl) {
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-                text.textContent = '雲端紀錄同步中';
+            if (!dot || !text) return;
+
+            if (state === 'syncing') {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+                text.textContent = '資料同步中…';
+            } else if (state === 'connected') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                text.textContent = '已連線雲端資料庫';
+            } else if (state === 'error') {
+                dot.className = 'w-2 h-2 rounded-full bg-red-400';
+                text.textContent = '雲端同步失敗（已存本地）';
             } else {
                 dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
                 text.textContent = '學習進度自動儲存';
+            }
+        }
+
+        function updateSyncStatusUI() {
+            if (gasWebhookUrl) {
+                setSyncState('connected');
+            } else {
+                setSyncState('local');
             }
         }
 
