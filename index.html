@@ -112,7 +112,7 @@
                 <!-- 連線狀態指示 -->
                 <div id="sync-status-badge" class="hidden md:flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-navy-800 border border-navy-700 text-navy-200">
                     <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                    <span id="sync-text">學習進度自動儲存</span>
+                    <span id="sync-text">已連線雲端資料庫</span>
                 </div>
 
                 <!-- 管理員資料庫連線設定（低調圖示按鈕，供工作坊管理員使用） -->
@@ -605,9 +605,8 @@
                     <p class="text-xs text-slate-500">
                         開啟「海童軍領袖工作坊_用戶進度與證書資料庫」試算表 → 頂部選單「擴充功能」→「Apps Script」→ 貼上以下程式碼並填入兩個試算表的 ID，點擊「部署」→「新增部署作業」→ 類型選「網頁應用程式」（執行身分：我，誰可以存取：所有人）。
                     </p>
-                    <pre id="gas-source-code" class="bg-slate-900 text-slate-100 p-4 rounded-xl text-[11px] font-mono overflow-x-auto max-h-60 leading-relaxed select-all">// 請在下方填入兩個 Google Sheets 的試算表 ID (網址 /d/ 與 /edit 之間的一串英數字)
-const PROGRESS_SHEET_ID = '請填入_用戶進度與證書資料庫_ID';
-const QUESTION_BANK_SHEET_ID = '請填入_測驗題目庫_ID';
+                    <pre id="gas-source-code" class="bg-slate-900 text-slate-100 p-4 rounded-xl text-[11px] font-mono overflow-x-auto max-h-60 leading-relaxed select-all">// 已為您填入「海童軍領袖工作坊_用戶進度與證書資料庫」試算表 ID
+const PROGRESS_SHEET_ID = '1nAMQga2LSe8Zs1hMgYatV9DAX6-SJQdBLI0XWc3Aehw';
 
 function doPost(e) {
   try {
@@ -655,7 +654,7 @@ function doPost(e) {
       const logSheet = ssProgress.getSheetByName('測驗作答紀錄');
       const r = payload.record;
       logSheet.appendRow([
-        new Date().toISOString(),
+        new Date().toLocaleString('zh-HK'),
         r.scoutId,
         r.zhName,
         '第' + r.chapterId + '章',
@@ -673,30 +672,7 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  // 支援從 Google Sheets 題目庫分頁讀取最新題目
-  const ssBank = SpreadsheetApp.openById(QUESTION_BANK_SHEET_ID);
-  const sheetNames = ['第一章題庫', '第二章題庫', '第三章題庫', '第四章題庫', '第五章題庫'];
-  const bank = {};
-
-  sheetNames.forEach((name, idx) => {
-    const sheet = ssBank.getSheetByName(name);
-    if (!sheet) return;
-    const rows = sheet.getDataRange().getValues();
-    const questions = [];
-    for (let i = 1; i < rows.length; i++) {
-      if (!rows[i][1]) continue;
-      questions.push({
-        id: rows[i][0] || i,
-        question: rows[i][1],
-        options: [rows[i][2], rows[i][3], rows[i][4], rows[i][5]],
-        answerIndex: ['A', 'B', 'C', 'D'].indexOf(String(rows[i][6]).trim().toUpperCase()),
-        explanation: rows[i][7] || ''
-      });
-    }
-    bank[idx + 1] = questions;
-  });
-
-  return ContentService.createTextOutput(JSON.stringify({ status: 'success', bank: bank })).setMimeType(ContentService.MimeType.JSON);
+  return ContentService.createTextOutput(JSON.stringify({ status: 'ok', message: '海童軍領袖工作坊資料庫連線正常' })).setMimeType(ContentService.MimeType.JSON);
 }</pre>
                 </div>
             </div>
@@ -3333,12 +3309,13 @@ function doGet(e) {
             }
         };
 
-        // 全域狀態管理
+        // 全域狀態管理（已預載您的 Google Apps Script 雲端資料庫連線網址）
+        const DEFAULT_GAS_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbw2JOd9fOTRPxEkW_bEWSbTzhvO9krrhwHv56YxifGthP2tP96b2Rbxupa51shWDOrg/exec';
         let currentUser = null;
         let currentChapterId = 1;
         let currentQuizQuestions = []; // 儲存當前從 30 題題庫中隨機抽出的 10 題
         let userQuizAnswers = {}; // 儲存當前測驗作答 { qIndex: optionIndex }
-        let gasWebhookUrl = localStorage.getItem('ssw_gas_webhook_url') || '';
+        let gasWebhookUrl = localStorage.getItem('ssw_gas_webhook_url') || DEFAULT_GAS_WEBHOOK_URL;
         const QUIZ_DRAW_COUNT = 10; // 每次小測驗隨機抽出 10 題
 
         // 本地儲存鍵值
@@ -3456,7 +3433,7 @@ function doGet(e) {
                     showToast('已從 Google Sheets 同步最新題目庫！', 'success');
                 }
             } catch (e) {
-                // 靜默處理跨域或尚未部署完成的情況
+                // 靜默處理跨域或僅回傳連線狀態的情況
             }
         }
 
