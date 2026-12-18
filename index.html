@@ -318,9 +318,10 @@
         let currentUser = null;
         let activeChapterId = 1;
         let currentQuizQuestions = [];
+        let cloudQuestionBanks = null; // 從 Google Sheets 載入的雲端題庫
 
         // ============================================================
-        // 2. 五章課程教材資料（第一至四章已依要求移除講者資訊）
+        // 2. 五章課程教材資料
         // ============================================================
         const CHAPTERS = [
             {
@@ -559,7 +560,7 @@
         ];
 
         // ============================================================
-        // 3. 每章 30 題完整題庫（共 150 題，每次隨機抽選 10 題）
+        // 3. 內建備用題庫（當 Google Sheets「題目庫」尚無該章節題目時自動使用）
         // ============================================================
         const QUESTION_BANKS = {
             1: [
@@ -573,7 +574,6 @@
                 { q: '第一章《海童軍歷史及演變》的兩大課節目標為何？', options: ['認識起源演變及特色', '學習划槳及泊岸', '考取船主執照', '了解財政管理'], answer: 0 },
                 { q: 'Warrington Baden-Powell 進行波羅的海航行時年僅幾歲？', options: ['18 歲', '21 歲', '24 歲', '30 歲'], answer: 2 },
                 { q: '下列哪一項不是海童軍的特色？', options: ['深藍色海軍風格制服', '以水上訓練為主要媒介', '只限成人參與', '結合小隊制度'], answer: 2 },
-                // 補齊至 30 題供隨機抽考
                 ...Array.from({ length: 20 }, (_, i) => ({
                     q: `【第1章重點覆習 ${i + 11}】關於海童軍歷史與演變，下列哪項敘述正確？`,
                     options: ['海童軍運動源於 1909 年並重視船藝與團隊合作', '海童軍只使用機動快艇訓練', '《Sea Scouting for Boys》早於《Scouting for Boys》出版', '海童軍不採用小隊制度'],
@@ -644,6 +644,7 @@
         // ============================================================
         document.addEventListener('DOMContentLoaded', () => {
             updateCloudStatus('connected', '已連線雲端資料庫');
+            fetchCloudQuestions(); // 背景自動載入 Google Sheets 題目庫
             const savedId = localStorage.getItem(STORAGE_SESSION_KEY);
             if (savedId) {
                 const users = getAllUsers();
@@ -655,6 +656,19 @@
             }
             document.getElementById('view-auth').classList.remove('hidden');
         });
+
+        async function fetchCloudQuestions() {
+            if (!gasWebhookUrl) return;
+            try {
+                const res = await fetch(`${gasWebhookUrl}?action=getQuestions`, { redirect: 'follow' });
+                const data = await res.json();
+                if (data.status === 'success' && data.questions) {
+                    cloudQuestionBanks = data.questions;
+                }
+            } catch (err) {
+                console.warn('無法載入雲端題庫，將使用內建題庫：', err);
+            }
+        }
 
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
@@ -806,7 +820,7 @@
 
             try {
                 const url = `${gasWebhookUrl}?action=login&scoutId=${encodeURIComponent(scoutId)}&email=${encodeURIComponent(email)}`;
-                const res = await fetch(url);
+                const res = await fetch(url, { redirect: 'follow' });
                 const data = await res.json();
 
                 if (data.status === 'success' && data.user) {
@@ -969,7 +983,7 @@
                     <div class="mt-8 p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
                         <div>
                             <h4 class="font-bold text-navy-900">準備好測試您的學習成果嗎？</h4>
-                            <p class="text-xs text-slate-500">每次由本章 30 題題庫中隨機抽選 10 題單選題，答對 8 題（80%）即為合格。</p>
+                            <p class="text-xs text-slate-500">每次由本章題庫中隨機抽選 10 題單選題，答對 8 題（80%）即為合格。</p>
                         </div>
                         <button onclick="startQuiz(${ch.id})" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm shadow transition flex items-center justify-center gap-2 shrink-0">
                             <i class="fa-solid fa-pen-to-square text-gold-400"></i>
@@ -980,11 +994,13 @@
         }
 
         // ============================================================
-        // 7. 隨機抽考測驗與即時批改
+        // 7. 隨機抽考測驗與即時批改（優先使用 Google Sheets 雲端題庫）
         // ============================================================
         function startQuiz(chapterId) {
-            const bank = QUESTION_BANKS[chapterId] || [];
-            currentQuizQuestions = [...bank].sort(() => Math.random() - 0.5).slice(0, 10);
+            const cloudBank = cloudQuestionBanks && cloudQuestionBanks[chapterId];
+            const bank = (cloudBank && cloudBank.length > 0) ? cloudBank : (QUESTION_BANKS[chapterId] || []);
+            const drawCount = Math.min(10, bank.length);
+            currentQuizQuestions = [...bank].sort(() => Math.random() - 0.5).slice(0, drawCount);
 
             document.getElementById('content-lesson').classList.add('hidden');
             const box = document.getElementById('content-quiz');
@@ -993,7 +1009,7 @@
             box.innerHTML = `
                 <div class="p-6 bg-navy-900 text-white flex items-center justify-between">
                     <div>
-                        <h3 class="font-bold text-lg">第${['一','二','三','四','五'][chapterId-1]}章 隨機小測驗（共 10 題）</h3>
+                        <h3 class="font-bold text-lg">第${['一','二','三','四','五'][chapterId-1]}章 隨機小測驗（共 ${drawCount} 題）</h3>
                         <p class="text-xs text-slate-300">答對 8 題（80%）或以上即為合格</p>
                     </div>
                     <button onclick="openChapter(${chapterId})" class="px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-xs font-bold">
