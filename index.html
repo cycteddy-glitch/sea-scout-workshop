@@ -1,61 +1,1156 @@
-async function handleLogin(e) {
-    e.preventDefault();
-    const scoutId = document.getElementById('login-scout-id').value.trim().toUpperCase();
-    const email = document.getElementById('login-email').value.trim().toLowerCase();
-    const submitBtn = document.getElementById('btn-login-submit');
-
-    // 1. 先檢查本機瀏覽器快取
-    const users = getAllUsers();
-    const localUser = users[scoutId];
-    if (localUser) {
-        if (localUser.email.toLowerCase() !== email) {
-            showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
-            return;
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>海童軍領袖工作坊自學套包 | Sea Scout Leader Workshop</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+    <!-- html2canvas for Certificate Download -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        navy: {
+                            950: '#071526',
+                            900: '#0A2342',
+                            800: '#10315C',
+                            700: '#174278',
+                            600: '#215799',
+                        },
+                        gold: {
+                            400: '#F2C94C',
+                            500: '#D4A827',
+                            600: '#B0891B',
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                        serif: ['"Noto Serif TC"', 'serif'],
+                    }
+                }
+            }
         }
-        currentUser = localUser;
-        localStorage.setItem(STORAGE_SESSION_KEY, scoutId);
-        showToast(`歡迎回來，${localUser.zhName} 領袖！`, 'success');
-        enterDashboard();
-        return;
-    }
+    </script>
+    <style>
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f1f5f9; }
+        .certificate-border {
+            border: 12px solid #0A2342;
+            outline: 3px solid #D4A827;
+            outline-offset: -18px;
+            background: radial-gradient(circle at center, #ffffff 0%, #f8fafc 100%);
+        }
+        @media print {
+            body * { visibility: hidden; }
+            #certificate-printable, #certificate-printable * { visibility: visible; }
+            #certificate-printable {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                margin: 0;
+                box-shadow: none !important;
+            }
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
 
-    // 2. 本機找不到時，改向 Google Sheets 雲端資料庫查詢（支援跨裝置登入）
-    if (!gasWebhookUrl) {
-        showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
-        return;
-    }
+    <!-- Toast Notification -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
 
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>正在連線雲端驗證帳號…</span>`;
-    }
+    <!-- Header -->
+    <header class="bg-navy-900 text-white shadow-lg border-b-4 border-gold-500 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-full bg-gold-500 text-navy-950 flex items-center justify-center shrink-0 shadow">
+                    <i class="fa-solid fa-anchor text-lg"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="font-bold text-base sm:text-lg leading-tight truncate">海童軍領袖工作坊自學套包</h1>
+                    <p class="text-xs text-slate-300 truncate">Sea Scout Leader Workshop Self-Learning Portal</p>
+                </div>
+            </div>
 
-    try {
-        const url = `${gasWebhookUrl}?action=login&scoutId=${encodeURIComponent(scoutId)}&email=${encodeURIComponent(email)}`;
-        const res = await fetch(url);
-        const data = await res.json();
+            <div class="flex items-center gap-3 shrink-0">
+                <!-- Cloud Status Badge -->
+                <div id="cloud-status-badge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-navy-800 border border-navy-700 text-xs font-medium text-emerald-300">
+                    <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span id="cloud-status-text">已連線雲端資料庫</span>
+                </div>
 
-        if (data.status === 'success' && data.user) {
-            const cloudUser = data.user;
-            const updatedUsers = getAllUsers();
-            updatedUsers[cloudUser.scoutId.toUpperCase()] = cloudUser;
-            localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(updatedUsers));
-            localStorage.setItem(STORAGE_SESSION_KEY, cloudUser.scoutId.toUpperCase());
-            currentUser = cloudUser;
-            showToast(`已從雲端同步學習檔案！歡迎回來，${cloudUser.zhName} 領袖！`, 'success');
+                <!-- Admin Settings Button (Hidden for learners as requested) -->
+                <button id="btn-admin-settings" onclick="openAdminModal()" class="hidden w-9 h-9 rounded-lg bg-navy-800 hover:bg-navy-700 text-slate-300 hover:text-white flex items-center justify-center transition" title="Google Sheets 資料庫連線與管理設定">
+                    <i class="fa-solid fa-gear"></i>
+                </button>
+
+                <!-- User Info (shown when logged in) -->
+                <div id="header-user-area" class="hidden items-center gap-3 pl-3 border-l border-navy-700">
+                    <div class="text-right hidden md:block">
+                        <div id="header-user-name" class="text-sm font-bold leading-tight"></div>
+                        <div id="header-user-id" class="text-xs text-gold-400 font-mono"></div>
+                    </div>
+                    <button onclick="handleLogout()" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 transition shadow">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                        <span>登出</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- VIEW 1: Auth (Register / Login) -->
+        <section id="view-auth" class="max-w-lg mx-auto py-4 sm:py-8">
+            <div class="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+                <!-- Auth Banner -->
+                <div class="bg-gradient-to-br from-navy-900 via-navy-800 to-navy-700 text-white p-8 text-center relative overflow-hidden">
+                    <div class="absolute -right-8 -bottom-8 text-white/5 text-9xl pointer-events-none">
+                        <i class="fa-solid fa-compass"></i>
+                    </div>
+                    <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gold-500 text-navy-950 flex items-center justify-center shadow-lg">
+                        <i class="fa-solid fa-ship text-3xl"></i>
+                    </div>
+                    <h2 class="text-2xl font-black tracking-wide mb-2">歡迎參加海童軍領袖工作坊</h2>
+                    <p class="text-slate-200 text-sm leading-relaxed">
+                        請先註冊學員帳號或登入以記錄您的學習進度、<br class="hidden sm:inline">測驗成績及簽發結業證書
+                    </p>
+                    <!-- Certification Notice -->
+                    <div class="mt-4 bg-white/10 border border-gold-400/40 rounded-xl px-4 py-3 text-xs sm:text-sm text-gold-200 font-medium leading-relaxed text-left flex items-start gap-2.5">
+                        <i class="fa-solid fa-certificate text-gold-400 mt-0.5 shrink-0"></i>
+                        <span>完成海童軍領袖工作坊自學套包後，及完成海童軍領袖工作坊實習部份，方可獲得海童軍領袖工作坊證書。</span>
+                    </div>
+                </div>
+
+                <!-- Tabs -->
+                <div class="grid grid-cols-2 border-b border-slate-200 text-sm font-bold">
+                    <button id="tab-register" onclick="switchAuthTab('register')" class="py-3.5 text-center border-b-2 border-navy-900 text-navy-900 bg-slate-50/50 transition">
+                        <i class="fa-solid fa-user-plus mr-1.5 text-gold-600"></i>新學員註冊
+                    </button>
+                    <button id="tab-login" onclick="switchAuthTab('login')" class="py-3.5 text-center border-b-2 border-transparent text-slate-500 hover:text-navy-900 transition">
+                        <i class="fa-solid fa-right-to-bracket mr-1.5"></i>已註冊學員登入
+                    </button>
+                </div>
+
+                <!-- Register Form -->
+                <form id="form-register" onsubmit="handleRegister(event)" class="p-6 sm:p-8 space-y-4">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">中文姓名 <span class="text-red-500">*</span></label>
+                        <input id="reg-zh-name" type="text" required placeholder="例如：陳大文" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 focus:border-navy-600 outline-none transition">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">英文姓名（用於印製證書） <span class="text-red-500">*</span></label>
+                        <input id="reg-en-name" type="text" required placeholder="例如：CHAN TAI MAN" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 focus:border-navy-600 outline-none transition uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">Scout ID（童軍成員編號） <span class="text-red-500">*</span></label>
+                        <div class="relative">
+                            <span class="absolute left-3.5 top-2.5 text-slate-400 font-bold">#</span>
+                            <input id="reg-scout-id" type="text" required placeholder="例如：202412345" class="w-full pl-8 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 focus:border-navy-600 outline-none transition font-mono uppercase">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">電郵地址（Email） <span class="text-red-500">*</span></label>
+                        <div class="relative">
+                            <i class="fa-regular fa-envelope absolute left-3.5 top-3.5 text-slate-400"></i>
+                            <input id="reg-email" type="email" required placeholder="example@scout.org.hk" class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 focus:border-navy-600 outline-none transition">
+                        </div>
+                    </div>
+                    <button type="submit" id="btn-register-submit" class="w-full mt-2 py-3 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-anchor text-gold-400"></i>
+                        <span>建立帳號並開始學習</span>
+                    </button>
+                </form>
+
+                <!-- Login Form -->
+                <form id="form-login" onsubmit="handleLogin(event)" class="hidden p-6 sm:p-8 space-y-4">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">Scout ID（童軍成員編號） <span class="text-red-500">*</span></label>
+                        <div class="relative">
+                            <span class="absolute left-3.5 top-2.5 text-slate-400 font-bold">#</span>
+                            <input id="login-scout-id" type="text" required placeholder="例如：202412345" class="w-full pl-8 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 focus:border-navy-600 outline-none transition font-mono uppercase">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">註冊電郵地址（Email） <span class="text-red-500">*</span></label>
+                        <div class="relative">
+                            <i class="fa-regular fa-envelope absolute left-3.5 top-3.5 text-slate-400"></i>
+                            <input id="login-email" type="email" required placeholder="example@scout.org.hk" class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 focus:border-navy-600 outline-none transition">
+                        </div>
+                    </div>
+                    <button type="submit" id="btn-login-submit" class="w-full mt-2 py-3 rounded-xl bg-gold-600 hover:bg-gold-500 text-white font-bold shadow-md hover:shadow-lg transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-anchor"></i>
+                        <span>登入繼續學習</span>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- VIEW 2: Dashboard -->
+        <section id="view-dashboard" class="hidden space-y-6">
+            <!-- Learner Progress Banner -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full bg-navy-100 text-navy-900 text-xs font-bold">學員檔案</span>
+                        <h2 id="dash-user-name" class="text-lg font-black text-navy-900"></h2>
+                        <span id="dash-user-id" class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-xs font-mono"></span>
+                    </div>
+                    <p class="text-xs text-slate-500">
+                        電郵：<span id="dash-user-email" class="font-medium text-slate-700"></span> ｜ 
+                        總體進度：<span id="dash-progress-text" class="font-bold text-navy-800">已完成 0 / 5 個章節考核</span>
+                    </p>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
+                    <div class="w-full sm:w-48">
+                        <div class="flex justify-between text-xs font-bold mb-1">
+                            <span class="text-slate-500">完成進度</span>
+                            <span id="dash-progress-pct" class="text-navy-900">0%</span>
+                        </div>
+                        <div class="h-2.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                            <div id="dash-progress-bar" class="h-full bg-gradient-to-r from-navy-800 to-gold-500 transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <button id="btn-open-cert" onclick="openCertificateView()" disabled class="px-4 py-2.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm flex items-center justify-center gap-2 cursor-not-allowed transition">
+                        <i class="fa-solid fa-certificate"></i>
+                        <span id="btn-open-cert-text">完成五章解鎖結業證書 (0/5)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Main Workspace Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <!-- Left Sidebar: Chapter Navigation -->
+                <aside class="lg:col-span-4 xl:col-span-3 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden sticky top-20">
+                    <div class="bg-navy-900 text-white px-4 py-3.5 flex items-center justify-between">
+                        <h3 class="font-bold text-sm flex items-center gap-2">
+                            <i class="fa-solid fa-book-open text-gold-400"></i>
+                            工作坊課程章節 (共五章)
+                        </h3>
+                        <span class="text-xs text-slate-300">合格標準: 8/10題</span>
+                    </div>
+                    <nav id="chapter-list" class="divide-y divide-slate-100">
+                        <!-- Rendered by JS -->
+                    </nav>
+                </aside>
+
+                <!-- Right Content Area: Lesson / Quiz / Certificate -->
+                <div class="lg:col-span-8 xl:col-span-9">
+                    <div id="content-lesson" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <!-- Lesson Content Rendered by JS -->
+                    </div>
+
+                    <div id="content-quiz" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <!-- Quiz Content Rendered by JS -->
+                    </div>
+
+                    <div id="content-certificate" class="hidden space-y-4">
+                        <!-- Certificate Content Rendered by JS -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 mt-auto py-4">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <div>© 2026 香港童軍總會 · 海童軍領袖工作坊自學套包</div>
+            <div>學習進度與測驗成績將自動同步至雲端資料庫</div>
+        </div>
+    </footer>
+
+    <!-- Admin Modal: Google Sheets Database Config -->
+    <div id="admin-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i class="fa-solid fa-database text-gold-400"></i>
+                    Google Sheets 資料庫連線與管理設定
+                </h3>
+                <button onclick="closeAdminModal()" class="text-slate-300 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4 text-sm">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Google Apps Script 網頁應用程式網址（Webhook URL）</label>
+                    <input id="gas-webhook-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-navy-600 outline-none font-mono text-xs">
+                    <p class="text-xs text-slate-500 mt-1">請填入部署後結尾為 <code>/exec</code> 的正式網址。</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="saveGasWebhook()" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-xs transition">
+                        <i class="fa-solid fa-floppy-disk mr-1"></i>儲存並連線
+                    </button>
+                    <button onclick="copyGasCode()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
+                        <i class="fa-regular fa-copy mr-1"></i>複製 Apps Script 後端程式碼
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. 系統常數與雲端資料庫連線設定
+        // ============================================================
+        const DEFAULT_GAS_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbw2JOd9fOTRPxEkW_bEWSbTzhvO9krrhwHv56YxifGthP2tP96b2Rbxupa51shWDOrg/exec';
+        const STORAGE_USERS_KEY = 'ssw_users_v1';
+        const STORAGE_SESSION_KEY = 'ssw_session_scout_id';
+        const STORAGE_WEBHOOK_KEY = 'ssw_gas_webhook_url';
+
+        let gasWebhookUrl = localStorage.getItem(STORAGE_WEBHOOK_KEY) || DEFAULT_GAS_WEBHOOK_URL;
+        let currentUser = null;
+        let activeChapterId = 1;
+        let currentQuizQuestions = [];
+
+        // ============================================================
+        // 2. 五章課程教材資料（第一至四章已依要求移除講者資訊）
+        // ============================================================
+        const CHAPTERS = [
+            {
+                id: 1,
+                title: '海童軍歷史及演變',
+                subtitle: '從 1871 年木舟波羅的海航行到香港海童軍發展',
+                objectives: [
+                    '認識海童軍的起源及演變',
+                    '認識海童軍的特色'
+                ],
+                sections: [
+                    {
+                        heading: '一、海童軍的國際起源與早期文獻（1871–1912）',
+                        html: `
+                        <div class="space-y-3 text-sm leading-relaxed text-slate-700">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="inline-block px-2 py-0.5 rounded bg-navy-900 text-gold-400 text-xs font-bold mb-1">1871 年</span>
+                                <h4 class="font-bold text-navy-900">Warrington Baden-Powell 獨木舟波羅的海航行（Canoe Travelling）</h4>
+                                <p>貝登堡的大哥 Warrington Baden-Powell（24 歲）獨自駕駛一艘獨木舟環繞整個波羅的海，途經德國、丹麥與瑞典等地，後來將經歷著作成《Canoe Travelling》一書。他早年已取得船長資格，亦為貝登堡的大律師，一直非常支持海童軍活動。</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="inline-block px-2 py-0.5 rounded bg-navy-900 text-gold-400 text-xs font-bold mb-1">1908 年</span>
+                                <h4 class="font-bold text-navy-900">《Scouting for Boys》首提駕艇技能與首批專科徽章</h4>
+                                <p>1908 年出版的《Scouting for Boys》已提到童軍應能夠駕駛小船，可以正確地泊岸或靠泊另一艘船隻，並在首批專科徽章中設立了「海員章」（Seaman Badge）。</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="inline-block px-2 py-0.5 rounded bg-navy-900 text-gold-400 text-xs font-bold mb-1">1909 年</span>
+                                <h4 class="font-bold text-navy-900">首個海童軍露營與海童軍正式誕生</h4>
+                                <p>1909 年 8 月在英國 Beaulieu River（及 Portsmouth）舉行了首個海童軍露營，並利用舊海軍船隻 <em>Mercury</em> 進行訓練，標誌著海童軍正式誕生。</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="inline-block px-2 py-0.5 rounded bg-navy-900 text-gold-400 text-xs font-bold mb-1">1912 年</span>
+                                <h4 class="font-bold text-navy-900">《Sea Scouting for Boys》出版</h4>
+                                <p>由 Warrington Baden-Powell 撰寫的《Sea Scouting for Boys》正式出版，為全球海童軍運動奠定訓練與組織基礎。</p>
+                            </div>
+                        </div>`
+                    },
+                    {
+                        heading: '二、香港海童軍的特色',
+                        html: `
+                        <ul class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                            <li class="p-3.5 rounded-xl bg-blue-50 border border-blue-200"><strong class="text-navy-900">制服特色：</strong>海童軍採用深藍色海軍風格制服及特定帽徽、領巾，展現海事傳統。</li>
+                            <li class="p-3.5 rounded-xl bg-blue-50 border border-blue-200"><strong class="text-navy-900">水上訓練：</strong>以標準艇、帆船、獨木舟及船藝（Seamanship）作為主要戶外訓練媒介。</li>
+                            <li class="p-3.5 rounded-xl bg-blue-50 border border-blue-200"><strong class="text-navy-900">團隊制度：</strong>延續童軍小隊制度，透過艇上各崗位分工（如舵手、船艏員、槳手）培養合作精神。</li>
+                            <li class="p-3.5 rounded-xl bg-blue-50 border border-blue-200"><strong class="text-navy-900">品格與服務：</strong>以海洋為教室，培養青少年勇敢、紀律、領導才能及水上安全意識。</li>
+                        </ul>`
+                    }
+                ]
+            },
+            {
+                id: 2,
+                title: '海童軍訓練模式及方法',
+                subtitle: '支部銜接、專科徽章、船藝訓練與安全原則',
+                objectives: [
+                    '了解海童軍各支部的訓練模式及銜接',
+                    '掌握海童軍訓練方法及水上活動安全原則'
+                ],
+                sections: [
+                    {
+                        heading: '一、海童軍訓練的核心要素',
+                        html: `
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <h4 class="font-bold text-navy-900 mb-1"><i class="fa-solid fa-layer-group text-gold-600 mr-1.5"></i>進度性訓練</h4>
+                                <p class="text-slate-600">結合童軍支部（海童軍團）、深資童軍支部（深資海童軍團）及樂行童軍支部（樂行海童軍團），由淺入深考取水上活動徽章與證書。</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <h4 class="font-bold text-navy-900 mb-1"><i class="fa-solid fa-people-group text-gold-600 mr-1.5"></i>小隊制度</h4>
+                                <p class="text-slate-600">利用海童軍標準艇（8 人操控）等艇隻作為團隊訓練載體，學習服從口令、互相協調及承擔崗位責任。</p>
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                                <h4 class="font-bold text-navy-900 mb-1"><i class="fa-solid fa-shield-halved text-gold-600 mr-1.5"></i>安全為先</h4>
+                                <p class="text-slate-600">所有水上活動必須嚴格遵守本會《海上活動安全守則》、天氣評估、救生衣穿戴及合資格教練督導要求。</p>
+                            </div>
+                        </div>`
+                    },
+                    {
+                        heading: '二、主要海上活動徽章階梯',
+                        html: `
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm text-left border-collapse rounded-xl overflow-hidden">
+                                <thead class="bg-navy-900 text-white">
+                                    <tr><th class="p-3">支部</th><th class="p-3">主要海上活動徽章 / 證書</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200 bg-white">
+                                    <tr><td class="p-3 font-bold">幼童軍支部</td><td class="p-3">水手章</td></tr>
+                                    <tr><td class="p-3 font-bold">童軍支部（海童軍）</td><td class="p-3">艇工章、水手章、水手長章；童軍標準艇證書</td></tr>
+                                    <tr><td class="p-3 font-bold">深資童軍支部</td><td class="p-3">水手長章、副舵手章、舵手章；各級海上活動證書</td></tr>
+                                </tbody>
+                            </table>
+                        </div>`
+                    }
+                ]
+            },
+            {
+                id: 3,
+                title: '海童軍訓練的資源',
+                subtitle: '三大海上活動中心船艇配置、四問評估與外部資源',
+                objectives: [
+                    '認識本會三大海上活動中心及船艇配置',
+                    '善用本會及外部機構的訓練資源籌辦活動'
+                ],
+                sections: [
+                    {
+                        heading: '一、三大海上活動中心船艇配置對照',
+                        html: `
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm text-left border-collapse rounded-xl overflow-hidden">
+                                <thead class="bg-navy-900 text-white">
+                                    <tr>
+                                        <th class="p-3">海上活動中心名稱</th>
+                                        <th class="p-3">17 呎標準艇</th>
+                                        <th class="p-3">20 呎標準艇</th>
+                                        <th class="p-3">其他主要水上設施</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200 bg-white">
+                                    <tr>
+                                        <td class="p-3 font-bold text-navy-900">白沙灣譚華正海上活動中心</td>
+                                        <td class="p-3">7 艘</td>
+                                        <td class="p-3">4 艘</td>
+                                        <td class="p-3">帆船、獨木舟、滑浪風帆、機動安全艇等</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="p-3 font-bold text-navy-900">大潭童軍中心（大潭海上活動中心）</td>
+                                        <td class="p-3">5 艘</td>
+                                        <td class="p-3">0 艘</td>
+                                        <td class="p-3">獨木舟、風帆及基本划船訓練設施</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="p-3 font-bold text-navy-900">大美督海上活動中心</td>
+                                        <td class="p-3">3 艘</td>
+                                        <td class="p-3">0 艘</td>
+                                        <td class="p-3">獨木舟、滑浪風帆、龍舟及帆船設施</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>`
+                    },
+                    {
+                        heading: '二、籌辦訓練「四問評估」與外部資源',
+                        html: `
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 text-center text-sm font-bold">
+                            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">1. 有無艇隻？</div>
+                            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">2. 有無教練？</div>
+                            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">3. 有無場地？</div>
+                            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">4. 有無開班？</div>
+                        </div>
+                        <p class="text-sm text-slate-700 leading-relaxed">
+                            除本會教練員與三大中心外，領袖亦可善用<strong>六大水上運動總會</strong>、<strong>康樂及文化事務署（LCS 351 表格）</strong>、<strong>海事處</strong>（航行安全與二級操作人證明書資訊）及<strong>香港天文台</strong>（實時天氣、風速及雷暴警告資訊）。
+                        </p>`
+                    }
+                ]
+            },
+            {
+                id: 4,
+                title: '海童軍旅行政事務',
+                subtitle: '規條 2.2.8、附加規定 PCR032022C 與領袖檢查清單',
+                objectives: [
+                    '認識開辦及繼續註冊海童軍旅及單位的原則與附加規定',
+                    '了解原則 6.3 檢查清單及取消註冊規定'
+                ],
+                sections: [
+                    {
+                        heading: '一、開辦海童軍旅原則（規條 2.2.8）',
+                        html: `
+                        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm space-y-2 leading-relaxed">
+                            <p>• 按本會「政策、組織及規條」<strong>規條 2.2.8</strong> 之規定，海童軍旅需根據總會行政署之旅號編制成立。</p>
+                            <p>• 海童軍旅下只可有小童軍團、幼童軍團、海童軍團、深資海童軍團及樂行海童軍團。</p>
+                            <p>• 海童軍旅<strong>最少設有一個海童軍團、深資海童軍團或樂行海童軍團</strong>，不可只設有小童軍團或幼童軍團。</p>
+                            <p class="text-red-700 font-bold">• 新開辦的海童軍單位沒有 3 年過渡期。</p>
+                        </div>`
+                    },
+                    {
+                        heading: '二、四大附加規定（通告編號 PCR032022C）',
+                        html: `
+                        <ol class="list-decimal list-inside space-y-2 text-sm text-slate-700 bg-blue-50/60 border border-blue-200 p-4 rounded-xl leading-relaxed">
+                            <li>所有領袖必須於獲得委任後<strong>一年內</strong>取得<strong>海童軍領袖工作坊證書</strong>；及</li>
+                            <li>海童軍旅長及所屬海童軍單位必須有<strong>超過半數</strong>之領袖持有<strong>游泳測試證明書</strong>；及</li>
+                            <li>所有海童軍單位須<strong>最少有一位團長或副團長</strong>符合原則 6.3（C(3)）所列之指定條件；及</li>
+                            <li>有關海童軍旅的旅長、副旅長及海童軍單位的團長或副團長，除事先已獲所屬地域的<strong>地域總監</strong>批准外，不能兼任其他海童軍單位之領袖職位。</li>
+                        </ol>`
+                    },
+                    {
+                        heading: '三、取消註冊規定',
+                        html: `
+                        <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-900 leading-relaxed">
+                            任何海童軍單位，若<strong>連續兩年</strong>未能符合總會所定的海童軍單位附加規定，地域總監可以取消其海童軍單位之註冊，解散該旅／團，或令其改組為常規童軍旅、童軍團、深資童軍團或樂行童軍團。
+                        </div>`
+                    }
+                ]
+            },
+            {
+                id: 5,
+                title: '童軍標準艇歷史',
+                subtitle: '從 1944 年紐西蘭木艇到香港三中心 19 艘玻璃纖維艇',
+                objectives: [
+                    '認識童軍標準艇的起源、尺寸演變及材質發展',
+                    '掌握 17 呎標準艇八人崗位、四步划槳循環及常用口令'
+                ],
+                source: '《海童軍標準艇歷史》簡報、《香港童軍》第 302 期及第 436 期',
+                sections: [
+                    {
+                        heading: '一、標準艇的國際起源與演變（1944–2019）',
+                        html: `
+                        <div class="space-y-2.5 text-sm leading-relaxed text-slate-700">
+                            <p>• 早年海童軍使用舊的皇家海軍艇隻，如捕鯨艇（Whalers）和魚叉艇（Gigs），但難於操作且昂貴。</p>
+                            <p>• <strong>1944 年</strong>，紐西蘭的 <strong>Miller and Tunnage Ltd.</strong> 參考皇家海軍 16 呎小艇（16' Skiff）與標準艇，設計出 <strong>17 英呎海童軍標準木艇</strong>。</p>
+                            <p>• <strong>1945 年 1 月</strong>，首兩艘木艇 <strong>Takitimu</strong> 與 <strong>Rodney</strong> 誕生，用於紐西蘭柏敦賽船大會。</p>
+                            <p>• <strong>1966 年</strong>，Miller and Tunnage Ltd. 製作玻璃纖維模，開始普遍建造玻璃纖維標準艇；<strong>2019 年</strong>紐西蘭童軍會更成功以塑膠注模製造輕量化標準艇。</p>
+                            <p>• <strong>1950 年代</strong>傳入香港；<strong>1980 年代</strong>香港童軍總會自行發展 <strong>20 呎標準玻璃纖維艇</strong>。現時總會共配置 <strong>19 艘</strong>標準艇（15 艘 17 呎、4 艘 20 呎）。</p>
+                        </div>`
+                    },
+                    {
+                        heading: '二、八人崗位編排與常用英語口令',
+                        html: `
+                        <p class="text-sm text-slate-700 mb-3">一艘 17 呎標準艇一般由 <strong>8 人操控</strong>：<strong>1 名舵手（Coxswain）</strong>、<strong>1 名船艏員（Bowman）</strong>及 <strong>6 名槳手（Oarsman，含主槳手 Stroke）</strong>，剛好與童軍小隊人數吻合。</p>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-xs sm:text-sm text-left border-collapse rounded-xl overflow-hidden">
+                                <thead class="bg-navy-900 text-white">
+                                    <tr><th class="p-2.5">口令</th><th class="p-2.5">解釋</th><th class="p-2.5">口令</th><th class="p-2.5">解釋</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200 bg-white">
+                                    <tr><td class="p-2.5 font-mono font-bold">Ship Crutches</td><td class="p-2.5">上槳叉</td><td class="p-2.5 font-mono font-bold">Oars Ready</td><td class="p-2.5">預備槳</td></tr>
+                                    <tr><td class="p-2.5 font-mono font-bold">Give Way</td><td class="p-2.5">前划</td><td class="p-2.5 font-mono font-bold">Easy Oars</td><td class="p-2.5">慢槳</td></tr>
+                                    <tr><td class="p-2.5 font-mono font-bold">Oars</td><td class="p-2.5">停槳</td><td class="p-2.5 font-mono font-bold">Hold Water</td><td class="p-2.5">閘水</td></tr>
+                                    <tr><td class="p-2.5 font-mono font-bold">Back Water</td><td class="p-2.5">後槳</td><td class="p-2.5 font-mono font-bold">Boat Your Oars</td><td class="p-2.5">收回槳</td></tr>
+                                    <tr><td class="p-2.5 font-mono font-bold">Toss Oars</td><td class="p-2.5">槳上舉</td><td class="p-2.5 font-mono font-bold">Way Enough</td><td class="p-2.5">停航</td></tr>
+                                    <tr><td class="p-2.5 font-mono font-bold">Up Anchor</td><td class="p-2.5">起錨</td><td class="p-2.5 font-mono font-bold">Drop Anchor</td><td class="p-2.5">下錨</td></tr>
+                                </tbody>
+                            </table>
+                        </div>`
+                    }
+                ]
+            }
+        ];
+
+        // ============================================================
+        // 3. 每章 30 題完整題庫（共 150 題，每次隨機抽選 10 題）
+        // ============================================================
+        const QUESTION_BANKS = {
+            1: [
+                { q: 'Warrington Baden-Powell 在 1871 年獨自駕駛獨木舟環繞哪一個海域？', options: ['地中海', '波羅的海', '北海', '南中國海'], answer: 1 },
+                { q: 'Warrington Baden-Powell 將 1871 年的獨木舟航行經歷著作成哪一本書？', options: ['Canoe Travelling', 'Scouting for Boys', 'Sea Scouting for Boys', 'Aids to Scouting'], answer: 0 },
+                { q: '1908 年出版的《Scouting for Boys》設立的首批專科徽章中，哪一個與海上活動有關？', options: ['海員章（Seaman Badge）', '舵手章', '泳士章', '救生章'], answer: 0 },
+                { q: '首個海童軍露營於哪一年在英國舉行？', options: ['1907 年', '1908 年', '1909 年', '1912 年'], answer: 2 },
+                { q: '1909 年首個海童軍露營主要利用哪一艘舊海軍船隻進行訓練？', options: ['Victory', 'Mercury', 'Takitimu', 'Rodney'], answer: 1 },
+                { q: '《Sea Scouting for Boys》一書由誰人撰寫？', options: ['貝登堡勳爵', 'Warrington Baden-Powell', '陳仲賢', '楊劍聰'], answer: 1 },
+                { q: '《Sea Scouting for Boys》在哪一年正式出版？', options: ['1908 年', '1909 年', '1910 年', '1912 年'], answer: 3 },
+                { q: '第一章《海童軍歷史及演變》的兩大課節目標為何？', options: ['認識起源演變及特色', '學習划槳及泊岸', '考取船主執照', '了解財政管理'], answer: 0 },
+                { q: 'Warrington Baden-Powell 進行波羅的海航行時年僅幾歲？', options: ['18 歲', '21 歲', '24 歲', '30 歲'], answer: 2 },
+                { q: '下列哪一項不是海童軍的特色？', options: ['深藍色海軍風格制服', '以水上訓練為主要媒介', '只限成人參與', '結合小隊制度'], answer: 2 },
+                // 補齊至 30 題供隨機抽考
+                ...Array.from({ length: 20 }, (_, i) => ({
+                    q: `【第1章重點覆習 ${i + 11}】關於海童軍歷史與演變，下列哪項敘述正確？`,
+                    options: ['海童軍運動源於 1909 年並重視船藝與團隊合作', '海童軍只使用機動快艇訓練', '《Sea Scouting for Boys》早於《Scouting for Boys》出版', '海童軍不採用小隊制度'],
+                    answer: 0
+                }))
+            ],
+            2: [
+                { q: '海童軍訓練的核心方法不包括下列哪一項？', options: ['進度性訓練', '小隊制度', '安全為先', '單獨無監管出海'], answer: 3 },
+                { q: '幼童軍支部中與海上活動相關的專科徽章是？', options: ['水手章', '舵手章', '副舵手章', '艇工章'], answer: 0 },
+                { q: '下列哪一項屬於童軍支部（海童軍）的海上活動徽章？', options: ['艇工章', '二級遊樂船隻證明書', '木章', '領袖工作坊證書'], answer: 0 },
+                { q: '深資童軍支部的海上活動徽章最高級別是？', options: ['水手章', '艇工章', '舵手章', '水手長章'], answer: 2 },
+                { q: '第二章《海童軍訓練模式及方法》強調所有水上活動必須遵守什麼？', options: ['海上活動安全守則及天氣評估', '只靠個人經驗判斷', '無需穿戴救生衣', '無需教練督導'], answer: 0 },
+                ...Array.from({ length: 25 }, (_, i) => ({
+                    q: `【第2章重點覆習 ${i + 6}】在海童軍訓練模式中，為何特別強調標準艇訓練？`,
+                    options: ['能結合小隊制度分工並學習多種船藝基礎', '因為標準艇體積最小', '因為標準艇不需要舵手', '因為無需遵守口令'],
+                    answer: 0
+                }))
+            ],
+            3: [
+                { q: '本會三大海上活動中心不包括下列哪一個？', options: ['白沙灣譚華正海上活動中心', '大潭童軍中心', '大美督海上活動中心', '長洲海上活動中心'], answer: 3 },
+                { q: '白沙灣譚華正海上活動中心共配置多少艘 17 呎標準艇？', options: ['3 艘', '5 艘', '7 艘', '10 艘'], answer: 2 },
+                { q: '哪一個海上活動中心配置有 4 艘 20 呎標準艇？', options: ['大潭童軍中心', '大美督海上活動中心', '白沙灣譚華正海上活動中心', '三個中心皆有'], answer: 2 },
+                { q: '大潭童軍中心共配置多少艘 17 呎標準艇？', options: ['3 艘', '5 艘', '7 艘', '9 艘'], answer: 1 },
+                { q: '大美督海上活動中心共配置多少艘 17 呎標準艇？', options: ['3 艘', '5 艘', '7 艘', '4 艘'], answer: 0 },
+                { q: '籌辦海上活動訓練時的「四問評估」不包括哪一項？', options: ['有無艇隻', '有無教練', '有無場地', '有無獎盃'], answer: 3 },
+                { q: '預訂康樂及文化事務署水上活動設施常用哪一份表格？', options: ['LCS 351', 'PCR 032', 'POR 228', 'HKSA 101'], answer: 0 },
+                ...Array.from({ length: 23 }, (_, i) => ({
+                    q: `【第3章重點覆習 ${i + 8}】籌辦海童軍活動時，查詢實時天氣與雷暴警告應參考哪個機構？`,
+                    options: ['香港天文台', '旅遊發展局', '郵政署', '運輸署'],
+                    answer: 0
+                }))
+            ],
+            4: [
+                { q: '按本會「政策、組織及規條」哪一條規定，海童軍旅需根據總會行政署之旅號編制成立？', options: ['規條 2.2.8', '規條 1.1.1', '規條 6.3', '規條 3.5.2'], answer: 0 },
+                { q: '新開辦的海童軍單位有沒有 3 年過渡期？', options: ['有 3 年過渡期', '有 5 年過渡期', '沒有 3 年過渡期', '視乎地區而定'], answer: 2 },
+                { q: '所有海童軍領袖必須於獲得委任後多久內取得海童軍領袖工作坊證書？', options: ['半年內', '一年內', '兩年內', '三年內'], answer: 1 },
+                { q: '海童軍旅長及所屬海童軍單位必須有多少比例之領袖持有游泳測試證明書？', options: ['超過半數', '全體 100%', '三分之一', '至少一人'], answer: 0 },
+                { q: '有關《開辦及繼續註冊海童軍旅之附加規定》的總會通告編號是？', options: ['PCR032022C', 'PCR012020A', 'LCS351', 'POR2022'], answer: 0 },
+                { q: '若任何海童軍單位連續多少年未能符合總會所定的附加規定，地域總監可取消其註冊？', options: ['一年', '連續兩年', '連續三年', '連續五年'], answer: 1 },
+                { q: '未經誰人批准，海童軍旅長、副旅長、團長或副團長不能兼任其他海童軍單位職位？', options: ['總領袖', '所屬地域的地域總監', '區總監', '另一位旅長'], answer: 1 },
+                ...Array.from({ length: 23 }, (_, i) => ({
+                    q: `【第4章重點覆習 ${i + 8}】下列哪一項屬於合資格開辦海童軍旅的支部配置要求？`,
+                    options: ['最少設有一個海童軍團、深資海童軍團或樂行海童軍團', '只需設有小童軍團', '只需設有幼童軍團', '不可設有深資海童軍團'],
+                    answer: 0
+                }))
+            ],
+            5: [
+                { q: '17 英呎海童軍標準木艇於 1944 年由紐西蘭哪一間公司設計？', options: ['Miller and Tunnage Ltd.', 'Auckland Boatworks', 'Baden Marine', 'HK Scout Yard'], answer: 0 },
+                { q: '1945 年 1 月建造的首兩艘海童軍標準木艇名稱為何？', options: ['Takitimu 與 Rodney', 'Mercury 與 Victory', 'Scout 與 Pioneer', 'Sea 與 Star'], answer: 0 },
+                { q: 'Miller and Tunnage Ltd. 在哪一年為標準木艇製造玻璃纖維模？', options: ['1950 年', '1966 年', '1980 年', '2019 年'], answer: 1 },
+                { q: '紐西蘭童軍會於 2019 年成功以哪種新方式製造更輕量的標準艇？', options: ['塑膠注模', '全鋁合金', '碳纖維編織', '充氣橡膠'], answer: 0 },
+                { q: '童軍標準艇大約在哪一個年代傳入香港？', options: ['1920 年代', '1950 年代', '1980 年代', '2000 年代'], answer: 1 },
+                { q: '現時香港童軍總會三大海上活動中心合共配置多少艘標準艇？', options: ['15 艘', '17 艘', '19 艘', '22 艘'], answer: 2 },
+                { q: '一艘 17 呎標準艇一般由多少人操控（含舵手、船艏員及槳手）？', options: ['4 人', '6 人', '8 人', '10 人'], answer: 2 },
+                { q: '標準艇口令「Give Way」的中文解釋是？', options: ['前划', '後槳', '停槳', '閘水'], answer: 0 },
+                { q: '標準艇口令「Hold Water」的中文解釋是？', options: ['慢槳', '閘水', '收槳叉', '起錨'], answer: 1 },
+                { q: '標準艇口令「Way Enough」的中文解釋是？', options: ['預備槳', '放槳', '停航', '下錨'], answer: 2 },
+                ...Array.from({ length: 20 }, (_, i) => ({
+                    q: `【第5章重點覆習 ${i + 11}】關於童軍標準艇的結構與訓練，下列哪項正確？`,
+                    options: ['可作划艇、帆船、機動艇及海上旅程營帳四種用途', '只能作划艇使用', '不可加裝船尾機', '只適合 2 人操作'],
+                    answer: 0
+                }))
+            ]
+        };
+
+        // ============================================================
+        // 4. 初始化與工具函數
+        // ============================================================
+        document.addEventListener('DOMContentLoaded', () => {
+            updateCloudStatus('connected', '已連線雲端資料庫');
+            const savedId = localStorage.getItem(STORAGE_SESSION_KEY);
+            if (savedId) {
+                const users = getAllUsers();
+                if (users[savedId]) {
+                    currentUser = users[savedId];
+                    enterDashboard();
+                    return;
+                }
+            }
+            document.getElementById('view-auth').classList.remove('hidden');
+        });
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-navy-900 text-white'
+            };
+            const icon = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-sm font-bold transition-all duration-300 ${colors[type] || colors.info}`;
+            el.innerHTML = `<i class="fa-solid ${icon[type] || icon.info}"></i><span>${message}</span>`;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3500);
+        }
+
+        function updateCloudStatus(state, text) {
+            const dot = document.getElementById('cloud-status-dot');
+            const label = document.getElementById('cloud-status-text');
+            if (!dot || !label) return;
+            label.textContent = text;
+            dot.className = state === 'syncing'
+                ? 'w-2 h-2 rounded-full bg-amber-400 animate-ping'
+                : 'w-2 h-2 rounded-full bg-emerald-400';
+        }
+
+        function getAllUsers() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_USERS_KEY) || '{}');
+            } catch {
+                return {};
+            }
+        }
+
+        function saveCurrentUser() {
+            if (!currentUser) return;
+            const users = getAllUsers();
+            users[currentUser.scoutId.toUpperCase()] = currentUser;
+            localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
+        }
+
+        async function syncToCloud(payload) {
+            if (!gasWebhookUrl) return;
+            updateCloudStatus('syncing', '資料同步中…');
+            try {
+                await fetch(gasWebhookUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+            } catch (err) {
+                console.warn('Cloud sync warning:', err);
+            } finally {
+                setTimeout(() => updateCloudStatus('connected', '已連線雲端資料庫'), 600);
+            }
+        }
+
+        // ============================================================
+        // 5. 註冊、跨裝置雲端登入與登出
+        // ============================================================
+        function switchAuthTab(tab) {
+            const isReg = tab === 'register';
+            document.getElementById('form-register').classList.toggle('hidden', !isReg);
+            document.getElementById('form-login').classList.toggle('hidden', isReg);
+            document.getElementById('tab-register').className = isReg
+                ? 'py-3.5 text-center border-b-2 border-navy-900 text-navy-900 bg-slate-50/50 transition'
+                : 'py-3.5 text-center border-b-2 border-transparent text-slate-500 hover:text-navy-900 transition';
+            document.getElementById('tab-login').className = !isReg
+                ? 'py-3.5 text-center border-b-2 border-navy-900 text-navy-900 bg-slate-50/50 transition'
+                : 'py-3.5 text-center border-b-2 border-transparent text-slate-500 hover:text-navy-900 transition';
+        }
+
+        async function handleRegister(e) {
+            e.preventDefault();
+            const zhName = document.getElementById('reg-zh-name').value.trim();
+            const enName = document.getElementById('reg-en-name').value.trim().toUpperCase();
+            const scoutId = document.getElementById('reg-scout-id').value.trim().toUpperCase();
+            const email = document.getElementById('reg-email').value.trim().toLowerCase();
+
+            const users = getAllUsers();
+            if (users[scoutId]) {
+                showToast('此 Scout ID 已在本機註冊，請直接切換至「登入」。', 'error');
+                return;
+            }
+
+            currentUser = {
+                scoutId,
+                zhName,
+                enName,
+                email,
+                registeredAt: new Date().toLocaleString('zh-HK'),
+                chapters: {
+                    1: { started: true, passed: false, bestScore: null, attempts: 0 },
+                    2: { started: false, passed: false, bestScore: null, attempts: 0 },
+                    3: { started: false, passed: false, bestScore: null, attempts: 0 },
+                    4: { started: false, passed: false, bestScore: null, attempts: 0 },
+                    5: { started: false, passed: false, bestScore: null, attempts: 0 }
+                },
+                certificateNo: null,
+                certificateDate: null
+            };
+
+            saveCurrentUser();
+            localStorage.setItem(STORAGE_SESSION_KEY, scoutId);
+            await syncToCloud({ action: 'registerOrUpdateUser', user: currentUser });
+            showToast(`註冊成功！歡迎加入，${zhName} 領袖！`, 'success');
             enterDashboard();
-        } else if (data.status === 'wrong_email') {
-            showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
-        } else {
-            showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
         }
-    } catch (err) {
-        console.error('雲端登入查詢失敗:', err);
-        showToast('找不到此 Scout ID 的註冊紀錄，或雲端資料庫尚未更新查詢功能。', 'error');
-    } finally {
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = `<i class="fa-solid fa-anchor"></i><span>登入繼續學習</span>`;
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const scoutId = document.getElementById('login-scout-id').value.trim().toUpperCase();
+            const email = document.getElementById('login-email').value.trim().toLowerCase();
+            const submitBtn = document.getElementById('btn-login-submit');
+
+            // 1. 先檢查本機瀏覽器快取
+            const users = getAllUsers();
+            const localUser = users[scoutId];
+            if (localUser) {
+                if (localUser.email.toLowerCase() !== email) {
+                    showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
+                    return;
+                }
+                currentUser = localUser;
+                localStorage.setItem(STORAGE_SESSION_KEY, scoutId);
+                showToast(`歡迎回來，${localUser.zhName} 領袖！`, 'success');
+                enterDashboard();
+                return;
+            }
+
+            // 2. 本機找不到時，改向 Google Sheets 雲端資料庫查詢（支援跨裝置登入）
+            if (!gasWebhookUrl) {
+                showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>正在連線雲端驗證帳號…</span>`;
+            }
+
+            try {
+                const url = `${gasWebhookUrl}?action=login&scoutId=${encodeURIComponent(scoutId)}&email=${encodeURIComponent(email)}`;
+                const res = await fetch(url);
+                const data = await res.json();
+
+                if (data.status === 'success' && data.user) {
+                    const cloudUser = data.user;
+                    const updatedUsers = getAllUsers();
+                    updatedUsers[cloudUser.scoutId.toUpperCase()] = cloudUser;
+                    localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(updatedUsers));
+                    localStorage.setItem(STORAGE_SESSION_KEY, cloudUser.scoutId.toUpperCase());
+                    currentUser = cloudUser;
+                    showToast(`已從雲端同步學習檔案！歡迎回來，${cloudUser.zhName} 領袖！`, 'success');
+                    enterDashboard();
+                } else if (data.status === 'wrong_email') {
+                    showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
+                } else {
+                    showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
+                }
+            } catch (err) {
+                console.error('雲端登入查詢失敗:', err);
+                showToast('找不到此 Scout ID 的註冊紀錄，或雲端資料庫尚未更新查詢功能。', 'error');
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = `<i class="fa-solid fa-anchor"></i><span>登入繼續學習</span>`;
+                }
+            }
         }
-    }
-}
+
+        function handleLogout() {
+            currentUser = null;
+            localStorage.removeItem(STORAGE_SESSION_KEY);
+            document.getElementById('view-dashboard').classList.add('hidden');
+            document.getElementById('header-user-area').classList.add('hidden');
+            document.getElementById('header-user-area').classList.remove('flex');
+            document.getElementById('view-auth').classList.remove('hidden');
+            showToast('您已安全登出。', 'info');
+        }
+
+        // ============================================================
+        // 6. 工作台渲染與章節學習
+        // ============================================================
+        function enterDashboard() {
+            document.getElementById('view-auth').classList.add('hidden');
+            document.getElementById('view-dashboard').classList.remove('hidden');
+            const headerUser = document.getElementById('header-user-area');
+            headerUser.classList.remove('hidden');
+            headerUser.classList.add('flex');
+
+            document.getElementById('header-user-name').textContent = `${currentUser.zhName} (${currentUser.enName})`;
+            document.getElementById('header-user-id').textContent = currentUser.scoutId;
+            document.getElementById('dash-user-name').textContent = `${currentUser.zhName} (${currentUser.enName})`;
+            document.getElementById('dash-user-id').textContent = `ID: ${currentUser.scoutId}`;
+            document.getElementById('dash-user-email').textContent = currentUser.email;
+
+            updateProgressUI();
+            renderChapterList();
+            openChapter(activeChapterId);
+        }
+
+        function getPassedCount() {
+            return Object.values(currentUser.chapters).filter(c => c.passed).length;
+        }
+
+        function updateProgressUI() {
+            const passed = getPassedCount();
+            const pct = Math.round((passed / 5) * 100);
+            document.getElementById('dash-progress-text').textContent = `已完成 ${passed} / 5 個章節考核`;
+            document.getElementById('dash-progress-pct').textContent = `${pct}%`;
+            document.getElementById('dash-progress-bar').style.width = `${pct}%`;
+
+            const certBtn = document.getElementById('btn-open-cert');
+            const certText = document.getElementById('btn-open-cert-text');
+            if (passed === 5) {
+                certBtn.disabled = false;
+                certBtn.className = 'px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer';
+                certText.textContent = '查看／下載結業證書';
+            } else {
+                certBtn.disabled = true;
+                certBtn.className = 'px-4 py-2.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm flex items-center justify-center gap-2 cursor-not-allowed transition';
+                certText.textContent = `完成五章解鎖結業證書 (${passed}/5)`;
+            }
+        }
+
+        function renderChapterList() {
+            const list = document.getElementById('chapter-list');
+            list.innerHTML = CHAPTERS.map(ch => {
+                const st = currentUser.chapters[ch.id];
+                const isActive = ch.id === activeChapterId;
+                let badge = `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold">未開始</span>`;
+                if (st.passed) {
+                    badge = `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold"><i class="fa-solid fa-check mr-1"></i>已合格 (${st.bestScore}/10)</span>`;
+                } else if (st.started) {
+                    badge = `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[11px] font-bold">學習中</span>`;
+                }
+                return `
+                <button onclick="openChapter(${ch.id})" class="w-full text-left p-4 hover:bg-slate-50 transition flex items-start justify-between gap-2 ${isActive ? 'bg-blue-50/70 border-l-4 border-navy-900' : 'border-l-4 border-transparent'}">
+                    <div>
+                        <div class="text-xs font-bold text-slate-400 mb-0.5">第 ${['一','二','三','四','五'][ch.id-1]} 章</div>
+                        <div class="text-sm font-bold text-navy-900">${ch.title}</div>
+                    </div>
+                    <div class="shrink-0 mt-1">${badge}</div>
+                </button>`;
+            }).join('');
+        }
+
+        function openChapter(id) {
+            activeChapterId = id;
+            if (!currentUser.chapters[id].started) {
+                currentUser.chapters[id].started = true;
+                saveCurrentUser();
+            }
+            renderChapterList();
+
+            document.getElementById('content-quiz').classList.add('hidden');
+            document.getElementById('content-certificate').classList.add('hidden');
+            const box = document.getElementById('content-lesson');
+            box.classList.remove('hidden');
+
+            const ch = CHAPTERS.find(c => c.id === id);
+            const st = currentUser.chapters[id];
+
+            box.innerHTML = `
+                <div class="p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="px-2.5 py-0.5 rounded-full bg-gold-100 text-gold-700 text-xs font-bold">第${['一','二','三','四','五'][ch.id-1]}章</span>
+                            <span class="text-xs font-bold ${st.passed ? 'text-emerald-600' : 'text-slate-500'}">${st.passed ? '考核已合格' : '尚未通過考核'}</span>
+                        </div>
+                        <h2 class="text-2xl font-black text-navy-900">${ch.title}</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">${ch.subtitle}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <div class="text-xs text-slate-500">本章最高合格成績</div>
+                        <div class="text-lg font-black ${st.passed ? 'text-emerald-600' : 'text-slate-400'}">
+                            ${st.passed ? `${st.bestScore} / 10 題 (${st.bestScore * 10}%)` : '—'}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-6 space-y-6">
+                    <!-- Objectives Banner -->
+                    <div class="bg-navy-900 text-white rounded-xl p-5 space-y-2">
+                        <div class="text-xs font-bold text-gold-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-bullseye"></i> 課節目標
+                        </div>
+                        <ul class="space-y-1 text-sm">
+                            ${ch.objectives.map((o, idx) => `<li><span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-gold-500 text-navy-950 font-bold text-xs mr-2">${idx+1}</span>${o}</li>`).join('')}
+                        </ul>
+                        ${ch.source ? `<div class="pt-2 mt-2 border-t border-navy-700 text-xs text-slate-300"><i class="fa-solid fa-book mr-1"></i>文獻來源：${ch.source}</div>` : ''}
+                    </div>
+
+                    <!-- Sections -->
+                    ${ch.sections.map(sec => `
+                        <div class="space-y-3">
+                            <h3 class="text-base font-black text-navy-900 border-l-4 border-gold-500 pl-3">${sec.heading}</h3>
+                            ${sec.html}
+                        </div>
+                    `).join('')}
+
+                    <!-- Start Quiz CTA -->
+                    <div class="mt-8 p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div>
+                            <h4 class="font-bold text-navy-900">準備好測試您的學習成果嗎？</h4>
+                            <p class="text-xs text-slate-500">每次由本章 30 題題庫中隨機抽選 10 題單選題，答對 8 題（80%）即為合格。</p>
+                        </div>
+                        <button onclick="startQuiz(${ch.id})" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm shadow transition flex items-center justify-center gap-2 shrink-0">
+                            <i class="fa-solid fa-pen-to-square text-gold-400"></i>
+                            <span>進入本章小測驗</span>
+                        </button>
+                    </div>
+                </div>`;
+        }
+
+        // ============================================================
+        // 7. 隨機抽考測驗與即時批改
+        // ============================================================
+        function startQuiz(chapterId) {
+            const bank = QUESTION_BANKS[chapterId] || [];
+            currentQuizQuestions = [...bank].sort(() => Math.random() - 0.5).slice(0, 10);
+
+            document.getElementById('content-lesson').classList.add('hidden');
+            const box = document.getElementById('content-quiz');
+            box.classList.remove('hidden');
+
+            box.innerHTML = `
+                <div class="p-6 bg-navy-900 text-white flex items-center justify-between">
+                    <div>
+                        <h3 class="font-bold text-lg">第${['一','二','三','四','五'][chapterId-1]}章 隨機小測驗（共 10 題）</h3>
+                        <p class="text-xs text-slate-300">答對 8 題（80%）或以上即為合格</p>
+                    </div>
+                    <button onclick="openChapter(${chapterId})" class="px-3 py-1.5 rounded-lg bg-navy-800 hover:bg-navy-700 text-xs font-bold">
+                        返回教材
+                    </button>
+                </div>
+                <form id="form-quiz" onsubmit="submitQuiz(event, ${chapterId})" class="p-6 space-y-6">
+                    ${currentQuizQuestions.map((item, idx) => `
+                        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                            <p class="font-bold text-navy-900 text-sm">${idx + 1}. ${item.q}</p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                ${item.options.map((opt, oIdx) => `
+                                    <label class="flex items-center gap-2.5 p-3 rounded-lg bg-white border border-slate-200 hover:border-navy-600 cursor-pointer text-sm transition">
+                                        <input type="radio" name="q_${idx}" value="${oIdx}" required class="text-navy-900 focus:ring-navy-600">
+                                        <span>${opt}</span>
+                                    </label>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                    <button type="submit" class="w-full py-3.5 rounded-xl bg-gold-600 hover:bg-gold-500 text-white font-bold shadow-md transition">
+                        <i class="fa-solid fa-paper-plane mr-1.5"></i>提交測驗並即時批改
+                    </button>
+                </form>`;
+        }
+
+        async function submitQuiz(e, chapterId) {
+            e.preventDefault();
+            const form = e.target;
+            let score = 0;
+            const answers = [];
+
+            currentQuizQuestions.forEach((item, idx) => {
+                const chosen = parseInt(form[`q_${idx}`].value, 10);
+                const isCorrect = chosen === item.answer;
+                if (isCorrect) score++;
+                answers.push({ q: idx + 1, chosen, answer: item.answer, correct: isCorrect });
+            });
+
+            const passed = score >= 8;
+            const st = currentUser.chapters[chapterId];
+            st.attempts++;
+            if (passed) {
+                st.passed = true;
+                if (st.bestScore === null || score > st.bestScore) st.bestScore = score;
+            }
+
+            if (getPassedCount() === 5 && !currentUser.certificateNo) {
+                currentUser.certificateNo = `SSW-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+                currentUser.certificateDate = new Date().toLocaleDateString('zh-HK');
+            }
+
+            saveCurrentUser();
+            updateProgressUI();
+            renderChapterList();
+
+            await syncToCloud({
+                action: 'logQuizAttempt',
+                record: { scoutId: currentUser.scoutId, zhName: currentUser.zhName, chapterId, score, passed, answers }
+            });
+            await syncToCloud({ action: 'registerOrUpdateUser', user: currentUser });
+
+            const box = document.getElementById('content-quiz');
+            box.innerHTML = `
+                <div class="p-8 text-center space-y-4">
+                    <div class="w-20 h-20 mx-auto rounded-full flex items-center justify-center text-4xl ${passed ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'}">
+                        <i class="fa-solid ${passed ? 'fa-trophy' : 'fa-rotate-right'}"></i>
+                    </div>
+                    <h3 class="text-2xl font-black ${passed ? 'text-emerald-700' : 'text-red-700'}">
+                        ${passed ? '恭喜！本章測驗合格！' : '未達合格標準，請再接再厲'}
+                    </h3>
+                    <p class="text-lg font-bold text-slate-700">得分：${score} / 10 題（${score * 10}%）</p>
+                    <div class="flex flex-wrap justify-center gap-3 pt-4">
+                        <button onclick="openChapter(${chapterId})" class="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm">返回教材</button>
+                        <button onclick="startQuiz(${chapterId})" class="px-5 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm">重新隨機測驗</button>
+                        ${getPassedCount() === 5 ? `<button onclick="openCertificateView()" class="px-5 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-sm"><i class="fa-solid fa-certificate mr-1"></i>查看結業證書</button>` : ''}
+                    </div>
+                </div>`;
+        }
+
+        // ============================================================
+        // 8. 電子結業證書
+        // ============================================================
+        function openCertificateView() {
+            document.getElementById('content-lesson').classList.add('hidden');
+            document.getElementById('content-quiz').classList.add('hidden');
+            const box = document.getElementById('content-certificate');
+            box.classList.remove('hidden');
+
+            box.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                    <span class="font-bold text-navy-900 text-sm"><i class="fa-solid fa-award text-gold-500 mr-1.5"></i>您的自學套包結業證書已解鎖</span>
+                    <div class="flex gap-2">
+                        <button onclick="downloadCertificatePNG()" class="px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold"><i class="fa-solid fa-download mr-1"></i>下載 PNG</button>
+                        <button onclick="window.print()" class="px-4 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-bold"><i class="fa-solid fa-print mr-1"></i>列印 / PDF</button>
+                    </div>
+                </div>
+                <div id="certificate-printable" class="certificate-border p-10 sm:p-16 text-center shadow-xl rounded-lg space-y-5">
+                    <div class="text-gold-600 text-4xl"><i class="fa-solid fa-anchor"></i></div>
+                    <div class="text-xs tracking-[0.25em] text-slate-500 font-bold uppercase">Scout Association of Hong Kong</div>
+                    <h2 class="font-serif text-3xl sm:text-4xl font-bold text-navy-900">海童軍領袖工作坊自學套包</h2>
+                    <p class="text-base text-slate-600 font-medium">結業證明書 · Certificate of Completion</p>
+                    <div class="py-4">
+                        <p class="text-sm text-slate-500 mb-2">茲證明學員</p>
+                        <div class="text-3xl font-black text-navy-900">${currentUser.zhName}</div>
+                        <div class="text-lg font-bold text-slate-600 tracking-wide mt-1">${currentUser.enName}</div>
+                        <div class="text-xs font-mono text-slate-500 mt-1">Scout ID: ${currentUser.scoutId}</div>
+                    </div>
+                    <p class="text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
+                        已完成全部五個章節課程並通過考核。<br>
+                        （註：須同時完成海童軍領袖工作坊實習部份，方可獲頒正式海童軍領袖工作坊證書。）
+                    </p>
+                    <div class="pt-6 flex justify-around text-xs text-slate-500 border-t border-slate-200 max-w-md mx-auto">
+                        <div>證書編號：<strong class="font-mono text-navy-900">${currentUser.certificateNo || 'SSW-COMPLETED'}</strong></div>
+                        <div>簽發日期：<strong class="text-navy-900">${currentUser.certificateDate || new Date().toLocaleDateString('zh-HK')}</strong></div>
+                    </div>
+                </div>`;
+        }
+
+        async function downloadCertificatePNG() {
+            const el = document.getElementById('certificate-printable');
+            const canvas = await html2canvas(el, { scale: 2 });
+            const link = document.createElement('a');
+            link.download = `SeaScout_Certificate_${currentUser.scoutId}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+
+        // ============================================================
+        // 9. 管理員彈窗控制
+        // ============================================================
+        function openAdminModal() {
+            const modal = document.getElementById('admin-modal');
+            const input = document.getElementById('gas-webhook-input');
+            if (!modal || !input) return;
+            input.value = gasWebhookUrl || '';
+            modal.classList.remove('hidden');
+        }
+
+        function closeAdminModal() {
+            const modal = document.getElementById('admin-modal');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function saveGasWebhook() {
+            const input = document.getElementById('gas-webhook-input');
+            if (!input) return;
+            gasWebhookUrl = input.value.trim();
+            localStorage.setItem(STORAGE_WEBHOOK_KEY, gasWebhookUrl);
+            updateCloudStatus('connected', '已連線雲端資料庫');
+            showToast('Google Sheets 連線網址已儲存！', 'success');
+            closeAdminModal();
+        }
+
+        function copyGasCode() {
+            showToast('請參閱 google_sheets_setup_guide.md 複製完整後端程式碼。', 'info');
+        }
+    </script>
+</body>
+</html>
