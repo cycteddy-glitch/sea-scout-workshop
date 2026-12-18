@@ -1,61 +1,61 @@
 async function handleLogin(e) {
-            e.preventDefault();
-            const scoutId = document.getElementById('login-scout-id').value.trim().toUpperCase();
-            const email = document.getElementById('login-email').value.trim().toLowerCase();
-            const submitBtn = document.getElementById('btn-login-submit');
+    e.preventDefault();
+    const scoutId = document.getElementById('login-scout-id').value.trim().toUpperCase();
+    const email = document.getElementById('login-email').value.trim().toLowerCase();
+    const submitBtn = document.getElementById('btn-login-submit');
 
-            // 1. 先檢查本機瀏覽器快取
-            const users = getAllUsers();
-            const localUser = users[scoutId];
-            if (localUser) {
-                if (localUser.email.toLowerCase() !== email) {
-                    showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
-                    return;
-                }
-                currentUser = localUser;
-                localStorage.setItem(STORAGE_SESSION_KEY, scoutId);
-                showToast(`歡迎回來，${localUser.zhName} 領袖！`, 'success');
-                enterDashboard();
-                return;
-            }
-
-            // 2. 本機找不到時，改向 Google Sheets 雲端資料庫查詢（支援跨裝置登入）
-            if (!gasWebhookUrl) {
-                showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
-                return;
-            }
-
-            if (submitBtn) {
-                submitBtn.disabled = true;
-                submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>正在連線雲端驗證帳號…</span>`;
-            }
-
-            try {
-                const url = `${gasWebhookUrl}?action=login&scoutId=${encodeURIComponent(scoutId)}&email=${encodeURIComponent(email)}`;
-                const res = await fetch(url);
-                const data = await res.json();
-
-                if (data.status === 'success' && data.user) {
-                    const cloudUser = data.user;
-                    const updatedUsers = getAllUsers();
-                    updatedUsers[cloudUser.scoutId.toUpperCase()] = cloudUser;
-                    localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(updatedUsers));
-                    localStorage.setItem(STORAGE_SESSION_KEY, cloudUser.scoutId.toUpperCase());
-                    currentUser = cloudUser;
-                    showToast(`已從雲端同步學習檔案！歡迎回來，${cloudUser.zhName} 領袖！`, 'success');
-                    enterDashboard();
-                } else if (data.status === 'wrong_email') {
-                    showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
-                } else {
-                    showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
-                }
-            } catch (err) {
-                console.error('雲端登入查詢失敗:', err);
-                showToast('找不到此 Scout ID 的註冊紀錄，或雲端資料庫尚未更新查詢功能。', 'error');
-            } finally {
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.innerHTML = `<i class="fa-solid fa-anchor"></i><span>登入繼續學習</span>`;
-                }
-            }
+    // 1. 先檢查本機瀏覽器快取
+    const users = getAllUsers();
+    const localUser = users[scoutId];
+    if (localUser) {
+        if (localUser.email.toLowerCase() !== email) {
+            showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
+            return;
         }
+        currentUser = localUser;
+        localStorage.setItem(STORAGE_SESSION_KEY, scoutId);
+        showToast(`歡迎回來，${localUser.zhName} 領袖！`, 'success');
+        enterDashboard();
+        return;
+    }
+
+    // 2. 本機找不到時，改向 Google Sheets 雲端資料庫查詢（支援跨裝置登入）
+    if (!gasWebhookUrl) {
+        showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
+        return;
+    }
+
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>正在連線雲端驗證帳號…</span>`;
+    }
+
+    try {
+        const url = `${gasWebhookUrl}?action=login&scoutId=${encodeURIComponent(scoutId)}&email=${encodeURIComponent(email)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (data.status === 'success' && data.user) {
+            const cloudUser = data.user;
+            const updatedUsers = getAllUsers();
+            updatedUsers[cloudUser.scoutId.toUpperCase()] = cloudUser;
+            localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(updatedUsers));
+            localStorage.setItem(STORAGE_SESSION_KEY, cloudUser.scoutId.toUpperCase());
+            currentUser = cloudUser;
+            showToast(`已從雲端同步學習檔案！歡迎回來，${cloudUser.zhName} 領袖！`, 'success');
+            enterDashboard();
+        } else if (data.status === 'wrong_email') {
+            showToast('電郵地址與該 Scout ID 註冊資料不符，請重新確認。', 'error');
+        } else {
+            showToast('找不到此 Scout ID 的註冊紀錄，請先註冊帳號。', 'error');
+        }
+    } catch (err) {
+        console.error('雲端登入查詢失敗:', err);
+        showToast('找不到此 Scout ID 的註冊紀錄，或雲端資料庫尚未更新查詢功能。', 'error');
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = `<i class="fa-solid fa-anchor"></i><span>登入繼續學習</span>`;
+        }
+    }
+}
